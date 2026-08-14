@@ -17,7 +17,7 @@ class Thumbnail(SQLModel, table=True):
   
   created_at: datetime = Field(default_factory=_now)
   
-  style_name: str = Field(default="")
+  style_name: str = Field(default="Modern Tech")
   
   status: str = Field(default="pending")
   

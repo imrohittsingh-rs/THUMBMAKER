@@ -14,3 +14,6 @@ wheels/
 
 # Environment variables
 .env
+
+.backend/test.py
+.backend/testing.py
