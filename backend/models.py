@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Optional
 from sqlmodel import SQLModel, Field, Relationship #type: ignore
 from uuid import uuid4
 
@@ -17,14 +18,16 @@ class Thumbnail(SQLModel, table=True):
   
   created_at: datetime = Field(default_factory=_now)
   
-  style_name: str = Field(default="Modern Tech")
+  style_name: str = Field(default="")
+  
+  imagekit_url: Optional[str] = Field(default=None)
   
   status: str = Field(default="pending")
   
-  error_message: str | None = Field(default=None)
+  error_message: Optional[str] = Field(default=None)
   
   # here quotes in "Job" are necessary because Job is defined after Thumbnail (forward reference)
-  job: "Job" | None = Relationship(back_populates="thumbnails")
+  job: Optional["Job"] = Relationship(back_populates="thumbnails")
 
 
 class Job(SQLModel, table=True):
@@ -41,7 +44,7 @@ class Job(SQLModel, table=True):
   
   status: str = Field(default="pending")
   
-  error_message: str | None = Field(default=None)
+  error_message: Optional[str] = Field(default=None)
   
   # here quotes are not necessary because Thumbnail is defined before Job
   thumbnails: list[Thumbnail] = Relationship(back_populates="job")

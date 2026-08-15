@@ -12,10 +12,18 @@ def generate_thumbnail(prompt: str) -> bytes:
   # output is a PIL.Image object 
   image = client.text_to_image(
     prompt=prompt,
-    model="black-forest-labs/FLUX.1-schnell"
+    model="black-forest-labs/FLUX.1-schnell",
+    width=1024,
+    height=720,
   )
   
+  # Conver PIL.Image object to PNG bytes
   buffer = BytesIO()
   image.save(buffer, format="PNG")
   
-  return buffer.getvalue()
+  image_bytes = buffer.getvalue()
+  
+  if not image_bytes:
+    raise RuntimeError("Failed to generate thumbnail")
+  
+  return image_bytes
