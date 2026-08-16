@@ -53,7 +53,7 @@ def root():
   }
   
 @router.post("/upload-headshot")
-async def upload_headshot(file: UploadFile = File(...)):
+async def upload_headshot(file: UploadFile = File(...)): # multipart/form-data
   contents = await file.read()
   url = upload_file(
     file_bytes=contents,
@@ -149,7 +149,7 @@ async def stream_job(job_id: str):
               "imagekit_url": t.imagekit_url,
               "variants": variants
             })
-            yield f"event: thumbnail ready\ndata: {data}\n\n"
+            yield f"event: thumbnail_ready\ndata: {data}\n\n"
             sent_thumbnails.add(t.id)
             
           elif t.status == "failed":
@@ -158,7 +158,7 @@ async def stream_job(job_id: str):
               "style_name": t.style_name,
               "error_message": t.error_message,
             })
-            yield f"event: thumbnail failed\ndata: {data}\n\n"
+            yield f"event: thumbnail_failed\ndata: {data}\n\n"
             sent_thumbnails.add(t.id)
             
             
@@ -168,7 +168,7 @@ async def stream_job(job_id: str):
             "job_id": job_id,
             "status": job.status
             })
-          yield f"event: job completed\ndata: {data}\n\n"
+          yield f"event: job_completed\ndata: {data}\n\n"
           return
             
       await asyncio.sleep(1.5)
