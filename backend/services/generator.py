@@ -77,7 +77,6 @@ async def generate_single_thumnail(thumbnail_id: str, prompt: str, headshot_url:
       session.add(thumb)
       session.commit()
 
-
 async def process_job(job_id: str):
   # mark job as processing
   with Session(engine) as session:
