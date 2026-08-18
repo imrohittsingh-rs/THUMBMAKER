@@ -1,9 +1,7 @@
 from google import genai
 from config import GEMINI_API_KEY
 
-
 client = genai.Client(api_key=GEMINI_API_KEY)
-
 
 async def generate_optimized_prompt(
     user_prompt: str,
@@ -17,7 +15,7 @@ You are an expert YouTube thumbnail prompt engineer.
 Convert the user's request into a detailed prompt
 for an AI image-generation model.
 
-IMPORTANT: The generated thumbnail MUST promiently feature the headshot of the person in the provided headshot_url.
+IMPORTANT: The generated thumbnail MUST prominently feature the headshot of the person in the provided headshot_url.
 Keep their likeness accurate.
 
 User's request:

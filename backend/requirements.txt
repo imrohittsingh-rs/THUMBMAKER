@@ -6,3 +6,4 @@ google-genai==2.14.0
 imagekitio == 5.0.0
 httpx == 0.28.1
 python-multipart == 0.0.20
+huggingface-hub == 1.27.0

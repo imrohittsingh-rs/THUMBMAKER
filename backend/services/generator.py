@@ -17,7 +17,7 @@ STYLES = {
       "The person's face should be prominent with a dramatic expression."
     ),
   
-  "bold_dramatic": (
+  "clean_minimal": (
       "Create a clean, minimal YouTube thumbnail with bright lighting, "
       "white/light background, modern professional aesthetic, plenty of white spaces, and sharp clean composition. "
       "The person should look appropriate and professional."
@@ -30,7 +30,7 @@ STYLES = {
     )
 }
 
-STYLE_ORDER = ["bold_dramatic", "bold_dramatic", "vibrant_energetic"]
+STYLE_ORDER = ["bold_dramatic", "clean_minimal", "vibrant_energetic"]
 
 async def generate_single_thumnail(thumbnail_id: str, prompt: str, headshot_url: str):
   # DB mark -> generating
@@ -110,5 +110,5 @@ async def process_job(job_id: str):
       all_failed = all(t.status == "error" for t in thumbnails)
       job = session.get(Job, job_id)
       job.status = "failed" if all_failed else "completed"
-      session.add(Job)
+      session.add(job)
       session.commit()

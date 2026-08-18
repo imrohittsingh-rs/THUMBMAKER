@@ -146,6 +146,7 @@ async def stream_job(job_id: str):
             data = json.dumps({
               "thumbnail_id": t.id,
               "style_name": t.style_name,
+              "status": t.status,
               "imagekit_url": t.imagekit_url,
               "variants": variants
             })
@@ -156,7 +157,8 @@ async def stream_job(job_id: str):
             data = json.dumps({
               "thumbnail_id": t.id,
               "style_name": t.style_name,
-              "error_message": t.error_message,
+              "status": t.status,
+              "error_message": t.error_message or "Generation failed",
             })
             yield f"event: thumbnail_failed\ndata: {data}\n\n"
             sent_thumbnails.add(t.id)
