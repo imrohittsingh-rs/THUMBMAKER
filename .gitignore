@@ -18,3 +18,10 @@ wheels/
 
 .backend/test.py
 .backend/testing.py
+
+# Node.js dependencies and local environment files
+node_modules/
+**/node_modules/
+**/.env
+**/.env.*
+!**/.env.example

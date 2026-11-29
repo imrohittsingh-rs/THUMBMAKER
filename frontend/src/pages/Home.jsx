@@ -49,18 +49,6 @@ const Home = () => {
         // Start SSE stream if job is not in a final state
         if (data.status !== 'completed' && data.status !== 'failed') {
           stream = createJobStream(data.job_id, {
-            onThumbnailGenerating: (generatingData) => {
-              if (!isMounted) return;
-              setJob((previous) => ({
-                ...previous,
-                status: 'processing',
-                thumbnails: upsertThumbnail(previous.thumbnails, {
-                  id: generatingData.thumbnail_id,
-                  style_name: generatingData.style_name,
-                  status: 'generating',
-                }),
-              }));
-            },
             onThumbnailReady: (readyData) => {
               if (!isMounted) return;
               setJob((previous) => ({
@@ -105,7 +93,7 @@ const Home = () => {
           // If already complete/failed, remove active id
           localStorage.removeItem('active_job_id');
         }
-      } catch (err) {
+      } catch {
         if (isMounted) {
           setError('Unable to load job details. It may have been deleted or expired.');
           localStorage.removeItem('active_job_id');

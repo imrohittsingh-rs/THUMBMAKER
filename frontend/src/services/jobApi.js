@@ -1,5 +1,12 @@
 import api from "../api/axios.js";
 
+const getApiErrorMessage = (error, fallback) => {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (detail && typeof detail.message === "string") return detail.message;
+  return error?.message || fallback;
+};
+
 export const uploadHeadshot = async (file) => {
   try {
     const formData = new FormData();
@@ -10,7 +17,7 @@ export const uploadHeadshot = async (file) => {
 
     return response.data;
   } catch (error) {
-    throw new Error("Failed to upload headshot");
+    throw new Error(getApiErrorMessage(error, "Failed to upload headshot"));
   }
 };
 
@@ -24,7 +31,7 @@ export const createJob = async ({ prompt, numThumbnails, headshotUrl }) => {
 
     return response.data;
   } catch (error) {
-    throw new Error("Failed to create a job");
+    throw new Error(getApiErrorMessage(error, "Failed to create a job"));
   }
 };
 
@@ -34,6 +41,6 @@ export const getJob = async (jobId) => {
 
     return response.data;
   } catch (error) {
-    throw new Error("Failed to get the Job");
+    throw new Error(getApiErrorMessage(error, "Failed to get the job"));
   }
 };
