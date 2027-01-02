@@ -1,27 +1,15 @@
-import { InferenceClient } from '@huggingface/inference';
 import { config } from '../config.js';
+import { styles } from '../data/styles.js';
 import Job from '../models/Job.js';
 import { uploadFile } from './imagekit.js';
 
-const styles = {
-  bold_dramatic:
-    'Bold dramatic YouTube thumbnail, high contrast, cinematic lighting, dark moody background, powerful composition, prominent expressive face.',
-  clean_minimal:
-    'Clean minimal YouTube thumbnail, bright lighting, light background, modern professional aesthetic, generous negative space, sharp composition.',
-  vibrant_energetic:
-    'Vibrant energetic YouTube thumbnail, bright saturated colors, bold graphic elements, dynamic composition, upbeat mood, excited expression.',
-};
-
-export const styleOrder = Object.keys(styles);
-
-const inferenceClient = config.hfToken
-  ? new InferenceClient(config.hfToken)
-  : null;
 let activeGenerations = 0;
 const generationQueue = [];
 
+// Pauses execution for the given number of milliseconds.
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+// Limits concurrent image generation calls to at most two at a time.
 async function withGenerationSlot(task) {
   if (activeGenerations >= 2) {
     await new Promise((resolve) => generationQueue.push(resolve));
@@ -37,30 +25,73 @@ async function withGenerationSlot(task) {
   }
 }
 
+// Checks whether a failed request should be retried (network, 429, or 5xx).
 function isRetryable(error) {
   const status = error?.status || error?.statusCode || error?.response?.status;
   return !status || status === 429 || status >= 500;
 }
 
-async function generateImage(prompt) {
-  if (!inferenceClient) {
-    throw new Error('HF_TOKEN is missing. Add a Hugging Face token with Inference Providers access to backend/.env.');
+// Detects JPEG vs PNG image format from the buffer's magic bytes.
+function detectImageFormat(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { extension: 'jpg', contentType: 'image/jpeg' };
   }
+  return { extension: 'png', contentType: 'image/png' };
+}
+
+// Calls Cloudflare Workers AI with retries and returns the generated image buffer.
+async function generateImage(prompt) {
+  if (!config.cloudflareAccountId || !config.cloudflareApiToken) {
+    throw new Error(
+      'Cloudflare Workers AI is not configured. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in backend/.env.',
+    );
+  }
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+    config.cloudflareAccountId,
+  )}/ai/run/${config.cloudflareModel}`;
 
   let lastError;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const image = await inferenceClient.textToImage({
-        provider: 'auto',
-        model: 'black-forest-labs/FLUX.1-schnell',
-        inputs: prompt,
-        parameters: {
-          width: 1024,
-          height: 576,
-          num_inference_steps: 4,
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.cloudflareApiToken}`,
+          'Content-Type': 'application/json',
         },
+        body: JSON.stringify({
+          prompt,
+          steps: 4,
+        }),
       });
-      return Buffer.from(await image.arrayBuffer());
+
+      if (!response.ok) {
+        let message = `Cloudflare Workers AI returned HTTP ${response.status}`;
+        try {
+          const errorBody = await response.json();
+          const detail = errorBody?.errors?.map((e) => e.message).filter(Boolean).join('; ');
+          if (detail) message = `${message}: ${detail}`;
+        } catch {
+          // Ignore JSON parse errors on non-JSON error responses.
+        }
+        const err = new Error(message);
+        err.status = response.status;
+        throw err;
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await response.json();
+        const base64Image = data?.result?.image;
+        if (!data?.success || !base64Image) {
+          const detail = data?.errors?.map((e) => e.message).filter(Boolean).join('; ');
+          throw new Error(detail || 'Cloudflare Workers AI did not return an image.');
+        }
+        return Buffer.from(base64Image, 'base64');
+      }
+
+      return Buffer.from(await response.arrayBuffer());
     } catch (error) {
       lastError = error;
       if (!isRetryable(error) || attempt === 2) break;
@@ -70,6 +101,7 @@ async function generateImage(prompt) {
   throw lastError;
 }
 
+// Builds the final thumbnail prompt by combining user concept with style direction.
 function makePrompt(userPrompt, styleName) {
   return [
     'Create a polished 16:9 YouTube thumbnail.',
@@ -79,6 +111,7 @@ function makePrompt(userPrompt, styleName) {
   ].join('\n\n');
 }
 
+// Generates, uploads, and updates status for a single thumbnail inside a job.
 async function generateOne(jobId, thumbnailId, prompt, styleName) {
   try {
     await Job.updateOne(
@@ -87,7 +120,13 @@ async function generateOne(jobId, thumbnailId, prompt, styleName) {
     );
 
     const imageBytes = await withGenerationSlot(() => generateImage(makePrompt(prompt, styleName)));
-    const imageUrl = await uploadFile(imageBytes, `${thumbnailId}.png`, `thumbnails/${jobId}/`);
+    const { extension, contentType } = detectImageFormat(imageBytes);
+    const imageUrl = await uploadFile(
+      imageBytes,
+      `${thumbnailId}.${extension}`,
+      `thumbnails/${jobId}/`,
+      contentType,
+    );
 
     await Job.updateOne(
       { _id: jobId, 'thumbnails._id': thumbnailId },
@@ -113,6 +152,7 @@ async function generateOne(jobId, thumbnailId, prompt, styleName) {
   }
 }
 
+// Runs thumbnail generation for every item in a job and updates its final status.
 export async function processJob(jobId) {
   try {
     const job = await Job.findById(jobId);

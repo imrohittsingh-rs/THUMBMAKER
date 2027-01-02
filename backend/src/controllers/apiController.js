@@ -1,105 +1,82 @@
 import { randomUUID } from 'node:crypto';
 import Job from '../models/Job.js';
-import { processJob, styleOrder } from '../services/generator.js';
+import { styleOrder } from '../data/styles.js';
+import { processJob } from '../services/generator.js';
 import { getVariants, uploadFile } from '../services/imagekit.js';
+import ApiError from '../utils/apiError.js';
+import ApiResponse from '../utils/apiResponse.js';
+import asyncHandler from '../utils/asyncHandler.js';
+import { formatJob } from '../utils/formatters.js';
 
-function serializeThumbnail(thumbnail) {
-  return {
-    id: thumbnail._id,
-    style_name: thumbnail.style_name,
-    status: thumbnail.status,
-    imagekit_url: thumbnail.imagekit_url,
-    error_message: thumbnail.error_message,
-    variants: thumbnail.imagekit_url ? getVariants(thumbnail.imagekit_url) : null,
-  };
-}
-
-function serializeJob(job) {
-  return {
-    job_id: job._id,
-    prompt: job.prompt,
-    num_thumbnails: job.num_thumbnails,
-    headshot_url: job.headshot_url,
-    status: job.status,
-    thumbnails: job.thumbnails.map(serializeThumbnail),
-  };
-}
-
-export function getApiStatus(_request, response) {
-  response.json({ message: 'ThumbMaker API is running' });
-}
-
-export async function uploadHeadshot(request, response, next) {
-  try {
-    if (!request.file) {
-      return response.status(400).json({ detail: 'Select an image to upload.' });
-    }
-    if (!request.file.mimetype.startsWith('image/')) {
-      return response.status(400).json({ detail: 'The uploaded file must be an image.' });
-    }
-
-    const url = await uploadFile(
-      request.file.buffer,
-      request.file.originalname || `headshot-${randomUUID()}.png`,
-      '/headshots',
-      request.file.mimetype,
-    );
-    return response.json({ url });
-  } catch (error) {
-    return next(error);
+// Validates an uploaded headshot image and stores it in ImageKit.
+export const uploadHeadshot = asyncHandler(async (request, response) => {
+  if (!request.file) {
+    throw new ApiError(400, 'Select an image to upload.');
   }
-}
+  if (!request.file.mimetype.startsWith('image/')) {
+    throw new ApiError(400, 'The uploaded file must be an image.');
+  }
 
-export async function createJob(request, response, next) {
-  try {
-    const prompt = typeof request.body.prompt === 'string' ? request.body.prompt.trim() : '';
-    const numThumbnails = Number(request.body.num_thumbnails ?? request.body.numThumbnails);
-    const headshotUrl = request.body.headshot_url ?? request.body.headshotUrl;
+  const url = await uploadFile(
+    request.file.buffer,
+    request.file.originalname || `headshot-${randomUUID()}.png`,
+    '/headshots',
+    request.file.mimetype,
+  );
+  return response
+    .status(200)
+    .json(new ApiResponse(200, { url }, 'Headshot uploaded successfully.'));
+});
 
-    if (!prompt) return response.status(400).json({ detail: 'Enter a thumbnail prompt.' });
-    if (prompt.length > 4000) {
-      return response.status(400).json({ detail: 'Prompt must be 4,000 characters or fewer.' });
-    }
-    if (!Number.isInteger(numThumbnails) || numThumbnails < 1 || numThumbnails > 3) {
-      return response.status(400).json({ detail: 'num_thumbnails must be between 1 and 3.' });
-    }
-    if (typeof headshotUrl !== 'string' || !headshotUrl.trim()) {
-      return response.status(400).json({ detail: 'Upload a headshot before generating thumbnails.' });
-    }
+// Creates a new thumbnail generation job and starts processing it in the background.
+export const createJob = asyncHandler(async (request, response) => {
+  const prompt = typeof request.body.prompt === 'string' ? request.body.prompt.trim() : '';
+  const numThumbnails = Number(request.body.num_thumbnails ?? request.body.numThumbnails);
+  const headshotUrl = request.body.headshot_url ?? request.body.headshotUrl;
 
-    const job = await Job.create({
+  if (!prompt) throw new ApiError(400, 'Enter a thumbnail prompt.');
+  if (prompt.length > 4000) {
+    throw new ApiError(400, 'Prompt must be 4,000 characters or fewer.');
+  }
+  if (!Number.isInteger(numThumbnails) || numThumbnails < 1 || numThumbnails > 3) {
+    throw new ApiError(400, 'num_thumbnails must be between 1 and 3.');
+  }
+  if (typeof headshotUrl !== 'string' || !headshotUrl.trim()) {
+    throw new ApiError(400, 'Upload a headshot before generating thumbnails.');
+  }
+
+  const job = await Job.create({
+    _id: randomUUID(),
+    prompt,
+    num_thumbnails: numThumbnails,
+    headshot_url: headshotUrl.trim(),
+    status: 'pending',
+    thumbnails: styleOrder.slice(0, numThumbnails).map((styleName) => ({
       _id: randomUUID(),
-      prompt,
-      num_thumbnails: numThumbnails,
-      headshot_url: headshotUrl.trim(),
+      style_name: styleName,
       status: 'pending',
-      thumbnails: styleOrder.slice(0, numThumbnails).map((styleName) => ({
-        _id: randomUUID(),
-        style_name: styleName,
-        status: 'pending',
-      })),
-    });
+    })),
+  });
 
-    setImmediate(() => {
-      processJob(job._id).catch((error) => console.error(`Background job ${job._id} failed:`, error));
-    });
-    return response.status(202).json({ job_id: job._id });
-  } catch (error) {
-    return next(error);
-  }
-}
+  setImmediate(() => {
+    processJob(job._id).catch((error) => console.error(`Background job ${job._id} failed:`, error));
+  });
+  return response
+    .status(202)
+    .json(new ApiResponse(202, { job_id: job._id }, 'Job created successfully.'));
+});
 
-export async function getJob(request, response, next) {
-  try {
-    const job = await Job.findById(request.params.jobId).lean();
-    if (!job) return response.status(404).json({ detail: 'Job not found.' });
-    return response.json(serializeJob(job));
-  } catch (error) {
-    return next(error);
-  }
-}
+// Fetches and returns the current status and thumbnails for a specific job.
+export const getJob = asyncHandler(async (request, response) => {
+  const job = await Job.findById(request.params.jobId).lean();
+  if (!job) throw new ApiError(404, 'Job not found.');
+  return response
+    .status(200)
+    .json(new ApiResponse(200, formatJob(job), 'Job fetched successfully.'));
+});
 
-export async function streamJob(request, response, next) {
+// Streams real-time thumbnail progress and completion events over SSE.
+export const streamJob = asyncHandler(async (request, response, next) => {
   let isClosed = false;
   response.on('close', () => {
     isClosed = true;
@@ -114,6 +91,7 @@ export async function streamJob(request, response, next) {
   });
   response.flushHeaders();
 
+  // Writes a named Server-Sent Event payload to the response stream.
   const sendEvent = (eventName, data) => {
     response.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
   };
@@ -163,4 +141,4 @@ export async function streamJob(request, response, next) {
   } catch (error) {
     if (!isClosed) next(error);
   }
-}
+});

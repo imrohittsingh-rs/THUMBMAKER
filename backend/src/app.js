@@ -24,11 +24,18 @@ app.use((error, _request, response, _next) => {
     : error instanceof mongoose.Error.ValidationError
       ? 400
       : 500;
-  const detail = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
+  const message = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
     ? 'Image must be 12 MB or smaller.'
     : error.message || 'Internal server error.';
+  const errors = error instanceof ApiError ? error.errors : [];
 
-  return response.status(status).json({ detail });
+  return response.status(status).json({
+    success: false,
+    statusCode: status,
+    message,
+    detail: message,
+    errors,
+  });
 });
 
 export default app;

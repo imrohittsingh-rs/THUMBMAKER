@@ -18,7 +18,7 @@ function getImageKit() {
 
 export async function uploadFile(fileBuffer, fileName, folder, contentType = 'image/png') {
   const response = await getImageKit().files.upload({
-    file: await toFile(fileBuffer, fileName),
+    file: await toFile(fileBuffer, fileName), // converts a Node Buffer into an uploadable file
     fileName,
     folder,
     useUniqueFileName: true,
